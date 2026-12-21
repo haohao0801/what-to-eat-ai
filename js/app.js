@@ -711,8 +711,13 @@ async function handleLocateClick() {
     state.locationStatus = 'gps';
     state.locationLabel = pos.accuracy ? `精準度約 ±${pos.accuracy} 公尺` : '瀏覽器 GPS 定位';
     updateLocationUI();
+    mapCtrl?.setUserLocation(
+      state.location,
+      state.filters.maxDistanceMeters || 1000,
+      { pan: true, isReal: true }
+    );
     showToast('定位成功！正在更新周邊店家');
-    await loadRestaurants({ panMap: true });
+    await loadRestaurants({ panMap: false });
   } catch (err) {
     showToast(err.message);
     setPickMode(true);
@@ -728,8 +733,13 @@ async function handleManualMapPick(latlng) {
   state.locationLabel = '地圖手動選點';
   setPickMode(false);
   updateLocationUI();
+  mapCtrl?.setUserLocation(
+    state.location,
+    state.filters.maxDistanceMeters || 1000,
+    { pan: true, isReal: true }
+  );
   showToast('已更新中心位置，正在重新載入周邊店家');
-  await loadRestaurants({ panMap: true });
+  await loadRestaurants({ panMap: false });
 }
 
 function openSettingsModal() {

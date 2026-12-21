@@ -5,6 +5,8 @@ const OVERPASS_MIRRORS = [
   'https://overpass-api.de/api/interpreter',
   'https://lz4.overpass-api.de/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
 ];
 
 const memoryCache = new Map();
@@ -280,14 +282,7 @@ export async function fetchNearbyOsmRestaurants(center, radiusMeters = 2000) {
     };
   }
 
-  const query = `
-[out:json][timeout:18];
-(
-  node["amenity"~"^(restaurant|cafe|fast_food|food_court|ice_cream|bistro)$"](around:${queryRadius},${center.lat},${center.lng});
-  way["amenity"~"^(restaurant|cafe|fast_food|food_court|ice_cream|bistro)$"](around:${queryRadius},${center.lat},${center.lng});
-);
-out center tags 180;
-`.trim();
+  const query = `[out:json][timeout:20];(node["amenity"~"^(restaurant|cafe|fast_food|food_court|ice_cream|bistro)$"](around:${queryRadius},${center.lat},${center.lng});way["amenity"~"^(restaurant|cafe|fast_food|food_court|ice_cream|bistro)$"](around:${queryRadius},${center.lat},${center.lng}););out tags center 180;`;
 
   let lastError = null;
 
@@ -295,12 +290,9 @@ out center tags 180;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 14000);
     try {
-      const response = await fetch(mirror, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8',
-        },
-        body: `data=${encodeURIComponent(query)}`,
+      const url = `${mirror}?data=${encodeURIComponent(query)}`;
+      const response = await fetch(url, {
+        method: 'GET',
         signal: controller.signal,
       });
       clearTimeout(timer);
@@ -309,8 +301,19 @@ out center tags 180;
         throw new Error(`HTTP ${response.status}`);
       }
 
-      const data = await response.json();
+      const rawText = await response.text();
+      const trimmedText = rawText.trim();
+      if (!trimmedText.startsWith('{')) {
+        const remarkMatch = trimmedText.match(/<remark[^>]*>([\s\S]*?)<\/remark>/i);
+        const hint = remarkMatch ? remarkMatch[1].trim() : '伺服器回傳非 JSON（可能忙碌或限流）';
+        throw new Error(hint);
+      }
+
+      const data = JSON.parse(trimmedText);
       const elements = Array.isArray(data?.elements) ? data.elements : [];
+      if (elements.length === 0 && data?.remark) {
+        throw new Error(`Overpass 忙碌中（${data.remark}）`);
+      }
 
       const dedupe = new Map();
       for (const el of elements) {
@@ -335,6 +338,7 @@ out center tags 180;
       };
     } catch (err) {
       clearTimeout(timer);
+      console.warn(`[Overpass] ${mirror} 失敗:`, err?.message || err);
       lastError = err;
     }
   }

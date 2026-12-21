@@ -244,7 +244,7 @@ export function parseWithRules(text) {
     ['chinese', /中式|港式|茶餐廳|燒臘|水餃|餃子|小籠包|鍋貼|點心|粥/],
     ['noodles', /麵食|吃麵|湯麵|乾麵|牛肉麵|拉麵|烏龍|河粉|米線|意麵/],
     ['hotpot', /火鍋|小火鍋|鍋物|涮涮鍋|滷味|麻辣鍋|湯鍋/],
-    ['bbq', /燒烤|烤肉|串燒|鹹酥雞|鹽酥雞|炸雞|炸物|雞排/],
+    ['bbq', /燒烤|烤肉|串燒|鹹酥雞|鹽酥雞|炸雞|炸物|雞排|鐵板燒/],
     ['italian', /義式|義大利|披薩|比薩|義大利麵|燉飯/],
     ['western', /西式|美式|漢堡|牛排|排餐|三明治|薯條/],
     ['southeast_asian', /東南亞|泰式|越南|越式|打拋|河粉|南洋|印度|咖哩/],
@@ -293,6 +293,26 @@ export function parseWithRules(text) {
       if (kw === '熱騰騰') includeSet.add('熱食');
       else if (kw === '一個人') includeSet.add('適合一人');
       else includeSet.add(kw);
+    }
+  }
+
+  // Generic dish extraction (e.g. "我想吃鐵板燒", "想吃臭豆腐", "來碗牛肉麵")
+  const genericWantMatches = positiveText.matchAll(
+    /(?:我想吃|想吃|我要吃|想喝|來份|來碗|來點|吃點|幫我找)([^\s，,、。；;！？?!]{1,6})/g
+  );
+  const stopWords = new Set(['什麼', '甚麼', '東西', '午餐', '晚餐', '早餐', '飯', '菜', '吃的', '好料', '點什麼', '太貴', '太油', '便宜', '平價', '清淡', '清爽', '熱騰騰', '附近', '現在']);
+  for (const m of genericWantMatches) {
+    const rawDish = m[1]
+      .replace(/(?:的|了|喔|哦|啊|啦|吧|呢|嗎|一點|一些|之類)+$/g, '')
+      .trim();
+    if (
+      rawDish &&
+      rawDish.length >= 2 &&
+      !stopWords.has(rawDish) &&
+      !excludeSet.has(rawDish) &&
+      !/\d|元|塊|星|分|公里|公尺|分鐘|外帶|內用|有開|營業/.test(rawDish)
+    ) {
+      includeSet.add(rawDish);
     }
   }
 
