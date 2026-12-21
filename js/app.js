@@ -40,6 +40,7 @@ const state = {
 
   rawRestaurants: [],
   filteredRestaurants: [],
+  showAllResults: false,
   selectedRestaurantId: null,
   loading: false,
   error: null,
@@ -275,6 +276,7 @@ async function setDataSource(source) {
 async function loadRestaurants({ panMap = false } = {}) {
   state.loading = true;
   state.error = null;
+  state.showAllResults = false;
   renderListState();
 
   try {
@@ -481,6 +483,10 @@ function renderListState() {
 
 function renderRestaurantCards() {
   const list = state.filteredRestaurants;
+  const DEFAULT_DISPLAY_LIMIT = 80;
+  const displayList = state.showAllResults ? list : list.slice(0, DEFAULT_DISPLAY_LIMIT);
+  const hasMore = list.length > displayList.length;
+
   els.resultCount.textContent = String(list.length);
   els.mobileResultCount.textContent = String(list.length);
   els.btnRandomPick.disabled = list.length === 0;
@@ -513,8 +519,9 @@ function renderRestaurantCards() {
     return;
   }
 
-  els.restaurantList.innerHTML = list
-    .map((r, idx) => {
+  els.restaurantList.innerHTML =
+    displayList
+      .map((r, idx) => {
       const walkMin = estimateWalkMinutes(r.distanceMeters);
       const cuisineLabels = r.cuisines
         .slice(0, 2)
@@ -592,8 +599,20 @@ function renderRestaurantCards() {
           </div>
         </article>
       `;
-    })
-    .join('');
+      })
+      .join('') +
+    (hasMore
+      ? `<div class="empty-state" style="padding:18px 16px;">
+          <p style="margin-bottom:10px;">目前先顯示最符合的前 ${displayList.length} 間（共有 ${list.length} 間），縮小距離或輸入條件可以更快找到！</p>
+          <button type="button" class="btn btn-outline btn-sm" id="btnShowAllResults">展開全部 ${list.length} 間</button>
+        </div>`
+      : '');
+
+  document.getElementById('btnShowAllResults')?.addEventListener('click', () => {
+    state.showAllResults = true;
+    renderRestaurantCards();
+    mapCtrl?.renderRestaurants(state.filteredRestaurants, state.selectedRestaurantId);
+  });
 
   els.restaurantList.querySelectorAll('.restaurant-card').forEach((card) => {
     card.addEventListener('click', (e) => {
@@ -637,8 +656,11 @@ function applyFiltersAndRender() {
   renderRestaurantCards();
   renderInspector();
 
+  const mapList = state.showAllResults
+    ? state.filteredRestaurants
+    : state.filteredRestaurants.slice(0, 80);
   mapCtrl?.updateRadius(state.location, state.filters.maxDistanceMeters || 1000);
-  mapCtrl?.renderRestaurants(state.filteredRestaurants, state.selectedRestaurantId);
+  mapCtrl?.renderRestaurants(mapList, state.selectedRestaurantId);
 }
 
 async function handlePromptSubmit(rawText) {
@@ -657,6 +679,7 @@ async function handlePromptSubmit(rawText) {
       model: state.geminiModel,
     });
     state.lastParseResult = result;
+    state.showAllResults = false;
     state.filters = { ...EMPTY_FILTERS, ...result.filters };
     syncManualFormFromFilters();
 

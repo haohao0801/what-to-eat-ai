@@ -163,6 +163,18 @@ function inferCuisinesFromTags(tags, name) {
   }
 
   if (amenity === 'cafe' || amenity === 'ice_cream') found.add('cafe');
+  if (amenity === 'juice_bar') found.add('drinks');
+  const shop = (tags.shop || '').toLowerCase();
+  if (shop === 'bakery' || shop === 'pastry') {
+    found.add('brunch');
+    found.add('cafe');
+  } else if (shop === 'coffee' || shop === 'ice_cream' || shop === 'confectionery') {
+    found.add('cafe');
+  } else if (shop === 'tea' || shop === 'beverages') {
+    found.add('drinks');
+  } else if (shop === 'deli') {
+    found.add('taiwanese');
+  }
   if (tags['diet:vegetarian'] === 'yes' || tags['diet:vegetarian'] === 'only' || tags['diet:vegan'] === 'only') {
     found.add('vegetarian');
   }
@@ -219,6 +231,12 @@ function normalizeOsmElement(element, center) {
   if (tags.amenity === 'cafe') descriptionParts.push('咖啡 / 甜點類型');
   if (tags.amenity === 'food_court') descriptionParts.push('美食街');
   if (tags.amenity === 'ice_cream') descriptionParts.push('冰品甜點');
+  if (tags.amenity === 'bar' || tags.amenity === 'pub') descriptionParts.push('居酒屋 / 餐酒館');
+  if (tags.shop === 'bakery') descriptionParts.push('烘焙 / 麵包');
+  if (tags.shop === 'pastry' || tags.shop === 'confectionery') descriptionParts.push('甜點 / 糕點');
+  if (tags.shop === 'tea' || tags.shop === 'beverages') descriptionParts.push('茶飲 / 手搖飲');
+  if (tags.shop === 'deli') descriptionParts.push('熟食 / 便當');
+  if (tags.shop === 'coffee') descriptionParts.push('咖啡專賣');
 
   const derivedTags = [];
   if (vegetarian === 'only') derivedTags.push('全素食友善');
@@ -262,11 +280,11 @@ function makeCacheKey(center, radiusMeters) {
   const latKey = center.lat.toFixed(3);
   const lngKey = center.lng.toFixed(3);
   const rKey = Math.max(1000, Math.ceil(radiusMeters / 500) * 500);
-  return `${latKey}_${lngKey}_${rKey}`;
+  return `v2_${latKey}_${lngKey}_${rKey}`;
 }
 
 export async function fetchNearbyOsmRestaurants(center, radiusMeters = 2000) {
-  const queryRadius = Math.min(Math.max(radiusMeters, 1500), 3000);
+  const queryRadius = Math.min(Math.max(radiusMeters, 1200), 2500);
   const key = makeCacheKey(center, queryRadius);
 
   if (memoryCache.has(key)) {
@@ -282,13 +300,17 @@ export async function fetchNearbyOsmRestaurants(center, radiusMeters = 2000) {
     };
   }
 
-  const query = `[out:json][timeout:20];(node["amenity"~"^(restaurant|cafe|fast_food|food_court|ice_cream|bistro)$"](around:${queryRadius},${center.lat},${center.lng});way["amenity"~"^(restaurant|cafe|fast_food|food_court|ice_cream|bistro)$"](around:${queryRadius},${center.lat},${center.lng}););out tags center 180;`;
+  // 移除原本 180 筆上限（Overpass 會依 ID 截斷，導致台北市很多很近的店家被切掉）
+  // 同時補上台灣常見的烘焙、甜點、茶飲、熟食、餐酒館等 shop / amenity 標籤
+  const amenityRegex = '^(restaurant|cafe|fast_food|food_court|ice_cream|bistro|bar|pub|juice_bar)$';
+  const shopRegex = '^(bakery|pastry|confectionery|deli|coffee|tea|beverages|ice_cream)$';
+  const query = `[out:json][timeout:25];(node["amenity"~"${amenityRegex}"](around:${queryRadius},${center.lat},${center.lng});way["amenity"~"${amenityRegex}"](around:${queryRadius},${center.lat},${center.lng});node["shop"~"${shopRegex}"](around:${queryRadius},${center.lat},${center.lng});way["shop"~"${shopRegex}"](around:${queryRadius},${center.lat},${center.lng}););out tags center;`;
 
   let lastError = null;
 
   for (const mirror of OVERPASS_MIRRORS) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 14000);
+    const timer = setTimeout(() => controller.abort(), 18000);
     try {
       const url = `${mirror}?data=${encodeURIComponent(query)}`;
       const response = await fetch(url, {
