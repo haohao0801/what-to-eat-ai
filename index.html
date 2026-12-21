@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>今天一天夠累了，就讓我來幫你想要吃什麼吧</title>
+    <meta
+      name="description"
+      content="結合生成式 AI 自然語言條件解析與 OpenStreetMap 即時定位的吃飯篩選小工具，幫疲憊的你快速決定今天吃什麼。"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+TC:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <!-- Header -->
+      <header class="site-header">
+        <div class="header-inner">
+          <div class="brand">
+            <div class="brand-mark" aria-hidden="true">🍜</div>
+            <div class="brand-text">
+              <h1>今天一天夠累了，就讓我來幫你想要吃什麼吧</h1>
+              <p class="brand-sub">AI 條件解析 × 即時定位篩選 × 誠實公開圖資</p>
+            </div>
+          </div>
+
+          <div class="header-actions">
+            <div class="segmented" role="group" aria-label="資料來源切換">
+              <button type="button" class="seg-btn is-active" data-source="osm" id="btnSourceOsm">
+                真實 OSM
+              </button>
+              <button type="button" class="seg-btn" data-source="demo" id="btnSourceDemo">
+                示範資料
+              </button>
+            </div>
+
+            <button type="button" class="btn btn-outline btn-sm" id="btnOpenSettings">
+              <span class="status-dot" id="aiStatusDot"></span>
+              <span id="aiStatusLabel">AI 設定</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main class="main-container">
+        <!-- Control Card -->
+        <section class="control-card" aria-label="定位與需求輸入">
+          <!-- Location Row -->
+          <div class="location-bar">
+            <div class="location-info">
+              <span class="loc-icon" aria-hidden="true">📍</span>
+              <div>
+                <div class="loc-title" id="locationTitle">尚未取得你的定位（預設瀏覽台北車站視野）</div>
+                <div class="loc-meta" id="locationMeta">可允許瀏覽器定位，或直接在地圖上點擊設定目前位置</div>
+              </div>
+            </div>
+            <div class="location-actions">
+              <button type="button" class="btn btn-primary btn-sm" id="btnLocate">
+                使用目前定位
+              </button>
+              <button type="button" class="btn btn-soft btn-sm" id="btnPickOnMap">
+                點地圖設位置
+              </button>
+            </div>
+          </div>
+
+          <!-- Natural Language Input -->
+          <form class="prompt-form" id="promptForm">
+            <label class="sr-only" for="promptInput">輸入你想吃的條件</label>
+            <div class="prompt-input-wrap">
+              <input
+                type="text"
+                id="promptInput"
+                class="prompt-input"
+                placeholder="跟我說你今天想吃什麼… 例如：200元內、走路10分鐘、現在有開、不要辣"
+                autocomplete="off"
+              />
+              <button type="submit" class="btn btn-primary prompt-submit" id="btnParse">
+                <span id="btnParseText">AI 解析並篩選</span>
+              </button>
+            </div>
+          </form>
+
+          <!-- Quick Prompts -->
+          <div class="quick-prompts" id="quickPrompts" aria-label="快速情境範例"></div>
+
+          <!-- AI Parse Banner & Warning -->
+          <div class="ai-feedback hidden" id="aiWarningBanner" role="alert"></div>
+
+          <div class="ai-summary-bar hidden" id="aiSummaryBar">
+            <span class="mode-badge" id="parseModeBadge">規則式降級</span>
+            <p class="ai-summary-text" id="aiSummaryText"></p>
+            <button type="button" class="link-btn" id="btnToggleJson">檢視解析 JSON</button>
+          </div>
+
+          <!-- Collapsible JSON & System Prompt Inspector (GenAI Highlight) -->
+          <div class="inspector-panel hidden" id="inspectorPanel">
+            <div class="inspector-header">
+              <div class="inspector-tabs">
+                <button type="button" class="ins-tab is-active" data-ins-tab="json">結構化輸出 JSON</button>
+                <button type="button" class="ins-tab" data-ins-tab="prompt">System Prompt 設計</button>
+              </div>
+              <div class="inspector-meta-wrap">
+                <span class="inspector-model" id="inspectorModelLabel"></span>
+                <button type="button" class="btn btn-outline btn-xs" id="btnCopyJson">複製</button>
+              </div>
+            </div>
+            <pre class="inspector-code" id="inspectorCode"></pre>
+          </div>
+
+          <!-- Active Filter Chips -->
+          <div class="chips-toolbar">
+            <div class="active-chips" id="activeChips" aria-label="目前套用的篩選條件"></div>
+            <div class="toolbar-buttons">
+              <button type="button" class="btn btn-outline btn-sm" id="btnToggleManual">
+                進階篩選
+              </button>
+              <button type="button" class="btn btn-outline btn-sm" id="btnResetFilters">
+                重設條件
+              </button>
+              <button type="button" class="btn btn-accent btn-sm" id="btnRandomPick">
+                🎲 幫我抽一間
+              </button>
+            </div>
+          </div>
+
+          <!-- Collapsible Manual Filters -->
+          <div class="manual-filters hidden" id="manualFiltersPanel">
+            <div class="filter-grid">
+              <label class="field">
+                <span class="field-label">距離範圍</span>
+                <select id="filterDistance" class="select"></select>
+              </label>
+
+              <label class="field">
+                <span class="field-label">價位區間</span>
+                <select id="filterPriceLevel" class="select">
+                  <option value="">不限價位</option>
+                  <option value="budget">平價（$150 內）</option>
+                  <option value="mid">中價（$150–$350）</option>
+                  <option value="upscale">聚餐（$350 以上）</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span class="field-label">預算上限（NT$）</span>
+                <input
+                  type="number"
+                  id="filterMaxBudget"
+                  class="input"
+                  min="50"
+                  max="5000"
+                  step="10"
+                  placeholder="例如 200"
+                />
+              </label>
+
+              <label class="field">
+                <span class="field-label">最低星等評分</span>
+                <select id="filterMinRating" class="select">
+                  <option value="">不限評分</option>
+                  <option value="3.5">3.5 星以上</option>
+                  <option value="4.0">4.0 星以上</option>
+                  <option value="4.3">4.3 星以上</option>
+                  <option value="4.5">4.5 星以上</option>
+                </select>
+              </label>
+
+              <label class="field">
+                <span class="field-label">用餐方式</span>
+                <select id="filterDiningMode" class="select">
+                  <option value="">內用外帶皆可</option>
+                  <option value="dine_in">僅可內用</option>
+                  <option value="takeaway">僅可外帶</option>
+                </select>
+              </label>
+
+              <div class="field field-checks">
+                <span class="field-label">其他條件</span>
+                <div class="check-group">
+                  <label class="check-item">
+                    <input type="checkbox" id="filterOpenNow" />
+                    <span>目前營業中</span>
+                  </label>
+                  <label class="check-item">
+                    <input type="checkbox" id="filterVegetarian" />
+                    <span>素食友善</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="cuisine-selector">
+              <span class="field-label">餐點類型（可複選）</span>
+              <div class="cuisine-pills" id="manualCuisinePills"></div>
+            </div>
+
+            <div class="manual-keywords-row">
+              <label class="field">
+                <span class="field-label">偏好關鍵字（逗號分隔）</span>
+                <input type="text" id="filterIncludeKw" class="input" placeholder="如：清爽, 湯品" />
+              </label>
+              <label class="field">
+                <span class="field-label">排除關鍵字（逗號分隔）</span>
+                <input type="text" id="filterExcludeKw" class="input" placeholder="如：辣, 炸, 麵" />
+              </label>
+            </div>
+
+            <div class="strict-toggle-row">
+              <label class="check-item">
+                <input type="checkbox" id="filterStrictMode" />
+                <span>嚴格模式：遇到 OpenStreetMap 缺少價位／星等／營業時間的店家直接排除</span>
+              </label>
+            </div>
+          </div>
+        </section>
+
+        <!-- Data Transparency Note -->
+        <div class="data-notice" id="dataNotice"></div>
+
+        <!-- Mobile View Switcher -->
+        <div class="mobile-view-tabs" role="tablist" aria-label="切換清單與地圖">
+          <button type="button" class="m-tab is-active" data-view="list" id="btnTabList">
+            店家清單（<span id="mobileResultCount">0</span>）
+          </button>
+          <button type="button" class="m-tab" data-view="map" id="btnTabMap">
+            互動地圖
+          </button>
+        </div>
+
+        <!-- Split Workspace: List + Map -->
+        <section class="workspace view-list" id="workspace">
+          <!-- Left: Restaurant List -->
+          <div class="list-pane">
+            <div class="list-header">
+              <div class="result-summary">
+                找到 <strong id="resultCount">0</strong> 間符合條件的店家
+                <span class="data-source-pill" id="dataSourcePill">真實 OSM 資料</span>
+              </div>
+              <button type="button" class="link-btn" id="btnRefreshData">重新載入周邊</button>
+            </div>
+
+            <div class="list-status hidden" id="listLoading">
+              <div class="spinner" aria-hidden="true"></div>
+              <p>正在從 OpenStreetMap 搜尋你周圍的餐廳…</p>
+            </div>
+
+            <div class="list-error hidden" id="listError"></div>
+
+            <div class="restaurant-list" id="restaurantList"></div>
+          </div>
+
+          <!-- Right: Interactive Leaflet Map -->
+          <div class="map-pane">
+            <div class="map-pick-banner hidden" id="mapPickBanner">
+              請直接在地圖上點擊任一位置，設為你的目前搜尋中心
+              <button type="button" class="btn btn-outline btn-xs" id="btnCancelPick">取消</button>
+            </div>
+            <div id="map" class="map-container" aria-label="周邊餐廳互動地圖"></div>
+            <div class="map-legend">
+              <span><i class="legend-dot is-user"></i>目前位置</span>
+              <span><i class="legend-dot is-shop"></i>符合店家（點擊同步卡片）</span>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- Footer -->
+      <footer class="site-footer">
+        <p>
+          今天一天夠累了，就讓我來幫你想要吃什麼吧 · 生成式 AI 期末專題
+          · 圖資來源：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>
+          （缺失欄位如星等／精確價位皆誠實標示為未提供，不造假評分）
+        </p>
+      </footer>
+    </div>
+
+    <!-- AI Settings Modal -->
+    <div class="modal-backdrop hidden" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+      <div class="modal">
+        <div class="modal-header">
+          <h2 id="settingsModalTitle">AI 模式設定（Google Gemini API）</h2>
+          <button type="button" class="icon-close" data-close-modal="settingsModal" aria-label="關閉">×</button>
+        </div>
+        <div class="modal-body">
+          <div class="info-callout">
+            <strong>隱私與安全說明：</strong>本網站為純前端靜態站（部署於 GitHub Pages），你的 API Key 只會儲存在<strong>你自己瀏覽器的 localStorage</strong>，不會上傳到任何第三方伺服器，也不會寫死在程式碼中。
+            未填寫 Key 時，系統會自動使用「規則式降級解析器」，依然能完整篩選！
+          </div>
+
+          <label class="field">
+            <span class="field-label">Gemini API Key（可選填）</span>
+            <input
+              type="password"
+              id="inputApiKey"
+              class="input"
+              placeholder="AIzaSy..."
+              autocomplete="off"
+            />
+            <span class="field-hint">
+              可至
+              <a href="https://aistudio.google.com/app/apikey" target="_blank" rel="noreferrer">Google AI Studio</a>
+              免費申請測試用 Key。
+            </span>
+          </label>
+
+          <label class="field">
+            <span class="field-label">模型選擇</span>
+            <select id="selectGeminiModel" class="select"></select>
+          </label>
+
+          <div class="modal-status" id="settingsStatusText"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" id="btnClearApiKey">清除 Key</button>
+          <button type="button" class="btn btn-primary" id="btnSaveSettings">儲存設定</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Random Picker Modal -->
+    <div class="modal-backdrop hidden" id="pickerModal" role="dialog" aria-modal="true" aria-labelledby="pickerModalTitle">
+      <div class="modal modal-picker">
+        <div class="modal-header">
+          <h2 id="pickerModalTitle">交給我吧，幫你抽一間！</h2>
+          <button type="button" class="icon-close" data-close-modal="pickerModal" aria-label="關閉">×</button>
+        </div>
+        <div class="modal-body picker-body">
+          <p class="picker-sub" id="pickerSub">從目前符合條件的店家中隨機抽選…</p>
+          <div class="picker-slot" id="pickerSlot">
+            <div class="picker-slot-name" id="pickerSlotName">準備抽選</div>
+            <div class="picker-slot-meta" id="pickerSlotMeta"></div>
+          </div>
+          <div class="picker-result-extra hidden" id="pickerResultExtra"></div>
+        </div>
+        <div class="modal-footer picker-footer">
+          <button type="button" class="btn btn-outline" id="btnSpinAgain">再抽一次</button>
+          <a class="btn btn-primary hidden" id="btnPickerNavigate" target="_blank" rel="noreferrer">
+            開啟 Google 地圖導航
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container" id="toastContainer" aria-live="polite"></div>
+
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+    ></script>
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>
